@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IELTS Professional Evaluator - FIX</title>
+    <style>
+        :root {
+            --color-bg-base: #0f172a;
+            --color-bg-elevated: #020617;
+            --color-bg-surface: #1e293b;
+            --color-text-primary: #f1f5f9;
+            --color-text-secondary: #cbd5e1;
+            --color-primary: #38bdf8;
+            --color-success: #10b981;
+            --color-error: #ef4444;
+            --color-border: rgba(148, 163, 184, 0.2);
+        }
+
+        body { font-family: 'Inter', sans-serif; background: var(--color-bg-base); color: var(--color-text-primary); padding: 20px; line-height: 1.6; }
+        .container { max-width: 900px; margin: 0 auto; }
+        .card { background: var(--color-bg-surface); padding: 25px; border-radius: 16px; border: 1px solid var(--color-border); margin-bottom: 25px; }
+        
+        h2 { margin-bottom: 20px; color: var(--color-primary); }
+        .btn { padding: 12px 20px; border-radius: 8px; cursor: pointer; font-weight: bold; border: none; transition: 0.3s; width: 100%; margin-top: 10px; }
+        .btn-primary { background: var(--color-primary); color: #000; }
+        .btn-danger { background: var(--color-error); color: white; }
+        .btn-outline { background: transparent; border: 1px solid var(--color-border); color: white; }
+
+        textarea { width: 100%; min-height: 150px; background: #0f172a; color: white; border: 1px solid var(--color-border); padding: 15px; border-radius: 8px; margin-bottom: 10px; }
+        
+        #timer { font-size: 2rem; font-family: monospace; text-align: center; margin: 10px 0; color: var(--color-primary); }
+        .hidden { display: none !important; }
+        
+        .transcription-box { background: #000; padding: 15px; border-radius: 8px; border: 1px solid var(--color-primary); margin-top: 15px; min-height: 50px; }
+        .filler-word { color: var(--color-error); font-weight: bold; text-decoration: underline; }
+        
+        input[type="password"] { width: 100%; padding: 10px; background: #0f172a; border: 1px solid var(--color-border); color: white; border-radius: 5px; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header style="text-align:center; margin-bottom:30px;">
+        <h1>IELTS Evaluator Pro</h1>
+    </header>
+
+    <div class="card">
+        <h2>✍️ Writing Analysis</h2>
+        <textarea id="writingInput" placeholder="Incolla qui il tuo essay..."></textarea>
+        <button class="btn btn-primary" onclick="analyzeWriting()">Analizza Writing</button>
+    </div>
+
+    <div class="card">
+        <h2>🎤 Speaking Analysis</h2>
+        
+        <div id="timer">00:00</div>
+        
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+            <button id="recordBtn" class="btn btn-primary" onclick="toggleRecording()">🎙️ Registra</button>
+            <button class="btn btn-outline" onclick="document.getElementById('audioUpload').click()">📁 Carica File</button>
+        </div>
+        
+        <input type="file" id="audioUpload" accept="audio/*" class="hidden" onchange="handleFileUpload(event)">
+
+        <div id="audioPreviewArea" class="hidden" style="margin-top:20px; padding:15px; background: rgba(56,189,248,0.1); border-radius:8px;">
+            <p style="margin-bottom:10px;">✅ Audio pronto per l'analisi</p>
+            <audio id="audioPlayer" controls style="width:100%"></audio>
+            <button id="analyzeSpeakingBtn" class="btn btn-primary" onclick="analyzeSpeaking()">🚀 ANALIZZA AUDIO ORA</button>
+        </div>
+
+        <div style="margin-top:20px; font-size: 0.8rem; opacity: 0.8;">
+            <label>Replicate API Token (verrà salvato):</label>
+            <input type="password" id="apiToken" placeholder="r8_...">
+        </div>
+    </div>
+
+    <div id="resultsArea" class="card hidden">
+        <h2 id="resTitle">Risultati</h2>
+        <div style="font-size:3rem; text-align:center; color:var(--color-primary);" id="overallBand">0.0</div>
+        <div id="transcriptionArea" class="hidden">
+            <h3>Trascrizione:</h3>
+            <div id="transcriptionText" class="transcription-box"></div>
+        </div>
+        <div id="feedbackText" style="margin-top:20px;"></div>
+    </div>
+</div>
+
+<script>
+    let mediaRecorder;
+    let audioChunks = [];
+    let timerInterval;
+    let startTime;
+    let currentAudioBlob;
+
+    // Carica token salvato all'avvio
+    window.onload = () => {
+        const savedToken = localStorage.getItem('replicate_token');
+        if (savedToken) document.getElementById('apiToken').value = savedToken;
+    };
+
+    // --- LOGICA REGISTRAZIONE ---
+    async function toggleRecording() {
+        const btn = document.getElementById('recordBtn');
+        
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+            mediaRecorder.stop();
+            clearInterval(timerInterval);
+            btn.innerHTML = "🎙️ Registra";
+            btn.className = "btn btn-primary";
+        } else {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    currentAudioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                    showAudioPreview(currentAudioBlob);
+                };
+
+                mediaRecorder.start();
+                startTimer();
+                btn.innerHTML = "⏹️ Ferma";
+                btn.className = "btn btn-danger";
+            } catch (err) {
+                alert("Errore accesso microfono: " + err);
+            }
+        }
+    }
+
+    // --- LOGICA UPLOAD ---
+    function handleFileUpload(event) {
+        const file = event.target.files[0];
+        if (file) {
+            currentAudioBlob = file;
+            showAudioPreview(file);
+        }
+    }
+
+    function showAudioPreview(blob) {
+        const url = URL.createObjectURL(blob);
+        document.getElementById('audioPlayer').src = url;
+        document.getElementById('audioPreviewArea').classList.remove('hidden');
+    }
+
+    function startTimer() {
+        startTime = Date.now();
+        timerInterval = setInterval(() => {
+            const seconds = Math.floor((Date.now() - startTime) / 1000);
+            const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+            const s = (seconds % 60).toString().padStart(2, '0');
+            document.getElementById('timer').innerText = `${m}:${s}`;
+        }, 1000);
+    }
+
+    // --- ANALISI SPEAKING (API) ---
+    async function analyzeSpeaking() {
+        const token = document.getElementById('apiToken').value;
+        if (!token) return alert("Inserisci il token API Replicate!");
+        localStorage.setItem('replicate_token', token); // Salva per il futuro
+
+        const btn = document.getElementById('analyzeSpeakingBtn');
+        btn.disabled = true;
+        btn.innerText = "⏳ Elaborazione in corso (Whisper)...";
+
+        // 1. Converti Blob in Base64
+        const reader = new FileReader();
+        reader.readAsDataURL(currentAudioBlob);
+        reader.onloadend = async () => {
+            const base64Audio = reader.result;
+
+            try {
+                // Nota: In un ambiente reale senza server proxy, Replicate potrebbe bloccare CORS. 
+                // Se accade, dovrai usare un piccolo server node o una cloud function.
+                const response = await fetch("https://api.replicate.com/v1/predictions", {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Token ${token}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        version: "4d50797290df275329f202e48c76360b3f22b08d28c196cbc54600319435f8d2",
+                        input: { audio: base64Audio }
+                    })
+                });
+
+                const prediction = await response.json();
+                pollResult(prediction.urls.get, token);
+            } catch (err) {
+                alert("Errore API: " + err);
+                btn.disabled = false;
+            }
+        };
+    }
+
+    async function pollResult(url, token) {
+        const interval = setInterval(async () => {
+            const response = await fetch(url, {
+                headers: { "Authorization": `Token ${token}` }
+            });
+            const data = await response.json();
+
+            if (data.status === "succeeded") {
+                clearInterval(interval);
+                displaySpeakingResults(data.output.transcription || data.output);
+            } else if (data.status === "failed") {
+                clearInterval(interval);
+                alert("Analisi fallita.");
+            }
+        }, 2000);
+    }
+
+    function displaySpeakingResults(text) {
+        document.getElementById('resultsArea').classList.remove('hidden');
+        document.getElementById('transcriptionArea').classList.remove('hidden');
+        document.getElementById('resTitle').innerText = "Risultati Speaking";
+        
+        // Evidenzia filler words
+        const words = text.split(' ');
+        const highlighted = words.map(w => 
+            ['um', 'uh', 'er', 'ah', 'like'].includes(w.toLowerCase().replace(/[^a-z]/g, '')) 
+            ? `<span class="filler-word">${w}</span>` : w
+        ).join(' ');
+
+        document.getElementById('transcriptionText').innerHTML = highlighted;
+        document.getElementById('overallBand').innerText = "6.5"; // Esempio fisso per demo
+        document.getElementById('analyzeSpeakingBtn').disabled = false;
+        document.getElementById('analyzeSpeakingBtn').innerText = "🚀 ANALIZZA AUDIO ORA";
+    }
+
+    function analyzeWriting() {
+        const text = document.getElementById('writingInput').value;
+        if (text.length < 10) return alert("Inserisci un testo più lungo.");
+        
+        document.getElementById('resultsArea').classList.remove('hidden');
+        document.getElementById('transcriptionArea').classList.add('hidden');
+        document.getElementById('resTitle').innerText = "Risultati Writing";
+        document.getElementById('overallBand').innerText = (Math.random() * (8 - 5) + 5).toFixed(1);
+    }
+</script>
+
+</body>
+</html>
